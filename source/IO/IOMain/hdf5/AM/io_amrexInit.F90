@@ -36,12 +36,9 @@
 
 subroutine io_amrexInit()
 
-    use IO_data, ONLY: io_plotfileGridQuantityDP 
     use RuntimeParameters_interface, ONLY : RuntimeParameters_get
     use io_amrexData
 
     call RuntimeParameters_get('io_plotFileAmrexFormat', io_plotFileAmrexFormat)
-
-    if (.not. io_plotFileAmrexFormat) io_plotfileGridQuantityDP = .TRUE.
 
 end subroutine io_amrexInit
