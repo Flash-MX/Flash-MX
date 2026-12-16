@@ -176,12 +176,11 @@ subroutine io_writeData(fileID)
    real, allocatable :: globalFaceZMin(:), globalFaceZMax(:)
 
    real, allocatable :: unkBuf(:, :, :, :)
-   !real, allocatable :: unkBuf(:,:,:,:,:)
    real, allocatable :: faceXBuf(:, :, :, :, :)
    real, allocatable :: faceYBuf(:, :, :, :, :)
    real, allocatable :: faceZBuf(:, :, :, :, :)
 
-   real(kind=single), allocatable :: unkt(:, :, :, :, :)
+   real(kind=single), allocatable :: unkBufSingle(:, :, :, :)
 
    logical :: writeGuardCells = .true.
 
@@ -526,6 +525,8 @@ subroutine io_writeData(fileID)
                                         compression_val2, &
                                         dowrite)
                else
+                  allocate (unkBufSingle(NXB, NYB, NZB, localNumBlocks))
+                  unkBufSingle = real(unkBuf, kind=single)
                   spMax = real(globalVarMax(u), kind=single)
                   spMin = real(globalVarMin(u), kind=single)
                   call io_h5write_unknowns_sp(io_globalMe, &
@@ -535,7 +536,7 @@ subroutine io_writeData(fileID)
                                               NZB, &
                                               spMin, &
                                               spMax, &
-                                              unkBuf, &
+                                              unkBufSingle, &
                                               io_unklabelsGlobal(u), &
                                               localNumBlocks, &
                                               io_splitNumBlks, &
@@ -544,6 +545,7 @@ subroutine io_writeData(fileID)
                                               compression_val_plt, &
                                               compression_val2_plt, &                                              
                                               dowrite)
+                  deallocate (unkBufSingle)
                end if
             end if
          end if
@@ -606,7 +608,8 @@ subroutine io_writeData(fileID)
 
          else
 
-            unkBuf(1:NXB, 1:NYB, 1:NZB, 1:localNumBlocks) = &
+            allocate (unkBufSingle(NXB, NYB, NZB, localNumBlocks))
+            unkBufSingle(1:NXB, 1:NYB, 1:NZB, 1:localNumBlocks) = &
                real(scratch(io_ilo:io_ihi, io_jlo:io_jhi, io_klo:io_khi, i, 1:localNumBlocks), kind=single)
 
             spMax = real(globalVarMax(i), kind=single)
@@ -619,7 +622,7 @@ subroutine io_writeData(fileID)
                                         NZB, &
                                         spMin, &
                                         spMax, &
-                                        unkBuf, &
+                                        unkBufSingle, &
                                         io_plotGridVarStr(i), &
                                         localNumBlocks, &
                                         io_splitNumBlks, &
@@ -628,6 +631,7 @@ subroutine io_writeData(fileID)
                                         compression_val_plt, &
                                         compression_val2_plt, &                                        
                                         dowrite)
+            deallocate (unkBufSingle)
 
          end if
       end if
@@ -912,16 +916,20 @@ subroutine io_writeData(fileID)
 #ifdef VELC_FACE_VAR
 contains
 
-   ! Writes one face velocity component, in double precision unlike the rest of the plotfile.
+   ! Writes one face velocity component to a plotfile, in single precision unless
+   ! io_plotfileGridQuantityDP is TRUE.
    subroutine writeFaceVelocity(axis)
       integer, intent(in) :: axis
       integer, parameter :: faceTypes(MDIM) = (/FACEX, FACEY, FACEZ/)
       real :: faceMin(NFACE_VARS), faceMax(NFACE_VARS)
       real, allocatable :: faceBuf(:, :, :, :, :)
+      real(kind=single), allocatable :: faceBufSingle(:, :, :, :, :)
       real, pointer :: faceData(:, :, :, :)
       type(Grid_iterator_t) :: faceItor
       type(Grid_tile_t) :: faceTile
       integer :: faceCounts(MDIM), faceLo(MDIM), faceHi(MDIM), blockIndex
+
+      nullify (faceData)   ! getDataPtr aborts if given an associated pointer
 
       call io_getVarExtrema(NFACE_VARS, faceMin, faceMax, faceTypes(axis))
 
@@ -945,11 +953,24 @@ contains
       end do
       call Grid_releaseTileIterator(faceItor)
 
-      call io_h5write_unknowns(io_globalMe, fileID, &
-                               faceCounts(IAXIS), faceCounts(JAXIS), faceCounts(KAXIS), faceBuf, &
-                               faceMin(VELC_FACE_VAR), faceMax(VELC_FACE_VAR), io_faceVelocityLabels(axis), &
-                               localNumBlocks, io_splitNumBlks, localOffset, &
-                               compression_type_plt, compression_val_plt, compression_val2_plt, dowrite)
+      if (io_plotfileGridQuantityDP) then
+         call io_h5write_unknowns(io_globalMe, fileID, &
+                                  faceCounts(IAXIS), faceCounts(JAXIS), faceCounts(KAXIS), faceBuf, &
+                                  faceMin(VELC_FACE_VAR), faceMax(VELC_FACE_VAR), io_faceVelocityLabels(axis), &
+                                  localNumBlocks, io_splitNumBlks, localOffset, &
+                                  compression_type_plt, compression_val_plt, compression_val2_plt, dowrite)
+      else
+         allocate (faceBufSingle(1, faceCounts(IAXIS), faceCounts(JAXIS), faceCounts(KAXIS), localNumBlocks))
+         faceBufSingle = real(faceBuf, kind=single)
+         spMin = real(faceMin(VELC_FACE_VAR), kind=single)
+         spMax = real(faceMax(VELC_FACE_VAR), kind=single)
+         call io_h5write_unknowns_sp(io_globalMe, fileID, &
+                                     faceCounts(IAXIS), faceCounts(JAXIS), faceCounts(KAXIS), &
+                                     spMin, spMax, faceBufSingle, io_faceVelocityLabels(axis), &
+                                     localNumBlocks, io_splitNumBlks, localOffset, &
+                                     compression_type_plt, compression_val_plt, compression_val2_plt, dowrite)
+         deallocate (faceBufSingle)
+      end if
       deallocate (faceBuf)
    end subroutine writeFaceVelocity
 #endif

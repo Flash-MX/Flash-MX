@@ -283,7 +283,6 @@ subroutine io_writeData(fileID)
       call io_getVarExtrema(NSCRATCH_GRID_VARS, globalVarMinScratch, globalVarMaxScratch, SCRATCH)
    end if
 
-#ifdef FLASH_GRID_PARAMESH3OR4
 #if(NFACE_VARS > 0)
    call io_getVarExtrema(NFACE_VARS, globalVarMinFaceX, globalVarMaxFaceX, FACEX)
 
@@ -292,7 +291,6 @@ subroutine io_writeData(fileID)
 
    if (NDIM .gt. 2) &
       call io_getVarExtrema(NFACE_VARS, globalVarMinFaceZ, globalVarMaxFaceZ, FACEZ)
-#endif
 #endif
 
    !-----------------------------------------------------------------------------
@@ -934,7 +932,6 @@ subroutine io_writeData(fileID)
                else !we're outputing a plot file
 #ifdef VELC_FACE_VAR
                   ! Save the velocity faces to plot files to verify divergence.
-                  ! Written in double precision, unlike the rest of the plotfile.
                   if (i == VELC_FACE_VAR) then
                      if (io_plotFaceVelocity(IAXIS)) &
                         call writeFaceVelocity(IAXIS, faceXt(:, :, :, 1:localNumBlockst), &
@@ -973,15 +970,30 @@ subroutine io_writeData(fileID)
 #ifdef VELC_FACE_VAR
 contains
 
+   ! Writes one face velocity component to a plotfile, in single precision unless
+   ! io_plotfileGridQuantityDP is TRUE.
    subroutine writeFaceVelocity(axis, faceBuf, faceMin, faceMax)
       integer, intent(in) :: axis
       real, intent(in) :: faceBuf(:, :, :, :)
       real, intent(in) :: faceMin, faceMax
+      real(kind=single), allocatable :: faceBufSingle(:, :, :, :)
 
-      call io_h5write_unknowns(io_globalMe, fileID, &
-                               size(faceBuf, 1), size(faceBuf, 2), size(faceBuf, 3), faceBuf, &
-                               faceMin, faceMax, io_faceVelocityLabels(axis), &
-                               localNumBlockst, gr_globalNumBlocks, offset)
+      if (io_plotfileGridQuantityDP) then
+         call io_h5write_unknowns(io_globalMe, fileID, &
+                                  size(faceBuf, 1), size(faceBuf, 2), size(faceBuf, 3), faceBuf, &
+                                  faceMin, faceMax, io_faceVelocityLabels(axis), &
+                                  localNumBlockst, gr_globalNumBlocks, offset)
+      else
+         allocate (faceBufSingle(size(faceBuf, 1), size(faceBuf, 2), size(faceBuf, 3), size(faceBuf, 4)))
+         faceBufSingle = real(faceBuf, kind=single)
+         spMin = real(faceMin, kind=single)
+         spMax = real(faceMax, kind=single)
+         call io_h5write_unknowns_sp(io_globalMe, fileID, &
+                                     size(faceBuf, 1), size(faceBuf, 2), size(faceBuf, 3), &
+                                     spMin, spMax, faceBufSingle, io_faceVelocityLabels(axis), &
+                                     localNumBlockst, gr_globalNumBlocks, offset)
+         deallocate (faceBufSingle)
+      end if
    end subroutine writeFaceVelocity
 #endif
 
